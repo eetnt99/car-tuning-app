@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>คู่หูจูนรถ</title>
+<meta name="claude:search" content="แอปจูนรถภาษาไทย มีมาตรวัดความเร็วแบบเรียลไทม์ ตัวจับเวลา 0–100 ตัวคำนวณความเร็วแต่ละเกียร์ และแชตถามเรื่องรถกับคู่หู AI. A Thai car tuning app with a speedometer, gear speed calculator and car chat assistant.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#0a1118;--ink:#e6f6ff;--dim:#7fb4d4;--line:#163a55;--hot:#1fb6ff;--btn:#1fb6ff;--on:#000;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Chakra Petch",sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:1.4rem;margin:0 0 12px;color:var(--hot)}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap}
+button,input{font:inherit;border-radius:6px;border:1px solid var(--line);padding:9px 12px;background:var(--card);color:var(--ink)}
+button{cursor:pointer;font-weight:600}
+button[aria-pressed=true],.go{background:var(--btn);color:var(--on)}
+nav button{flex:1}
+section{background:var(--card);border-radius:12px;padding:16px;margin-top:12px}
+[hidden]{display:none!important}
+svg{width:100%;display:block}
+.stats{display:flex;justify-content:space-between;margin:8px 0 14px}
+.stats b{display:block;font-size:1.5rem}
+small{color:var(--dim)}
+label{flex:1 1 90px;font-size:.85rem;color:var(--dim)}
+label input{width:100%;background:var(--bg)}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+td{border-top:1px solid var(--line);padding:6px 0}
+td+td{text-align:right;font-weight:700}
+#log{height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+#log p{margin:0;padding:8px 12px;border-radius:10px;background:var(--bg);white-space:pre-wrap;align-self:flex-start;max-width:90%}
+#log p.me{align-self:flex-end;border:1px solid var(--line);background:var(--card)}
+#q{flex:1;min-width:0;background:var(--bg)}
+</style>
+</head>
+<body>
+<main>
+<h1>คู่หูจูนรถ</h1>
+<nav>
+<button data-t="speed" aria-pressed="true">ความเร็ว</button>
+<button data-t="tune" aria-pressed="false">เซ็ตเกียร์</button>
+<button data-t="chat" aria-pressed="false">คู่หู</button>
+</nav>
+
+<section id="speed">
+<svg viewBox="0 0 300 230" role="img" aria-label="มาตรวัดความเร็ว">
+<path d="M56 214A133 133 0 1 1 244 214" fill="none" stroke="var(--line)" stroke-width="16"/>
+<path id="arc" d="M56 214A133 133 0 1 1 244 214" fill="none" stroke="var(--hot)" stroke-width="16" pathLength="240" stroke-dasharray="0 240"/>
+<text id="v" x="150" y="140" text-anchor="middle" font-size="76" font-weight="700" fill="var(--ink)">0</text>
+<text x="150" y="170" text-anchor="middle" fill="var(--dim)">กม./ชม.</text>
+<text x="56" y="228" text-anchor="middle" fill="var(--dim)" font-size="13">0</text>
+<text x="244" y="228" text-anchor="middle" fill="var(--dim)" font-size="13">240</text>
+</svg>
+<div class="stats"><div><small>สูงสุด</small><b id="max">0</b></div><div><small>0–100 (วินาที)</small><b id="t100">–</b></div></div>
+<div class="row"><button class="go" id="gps">เริ่มวัดด้วย GPS</button><button id="demo">โหมดสาธิต</button><button id="reset">ล้างค่า</button></div>
+<p><small id="status">ห้ามกดหรือจ้องหน้าจอขณะขับ ให้ผู้โดยสารเป็นคนใช้</small></p>
+</section>
+
+<section id="tune" hidden>
+<div class="row" id="fields"></div>
+<table><tbody id="out"></tbody></table>
+<small>เป็นค่าทางทฤษฎี ยังไม่รวมการลื่นของคลัตช์และยาง</small>
+</section>
+
+<section id="chat" hidden>
+<div id="log" aria-live="polite"><p>สวัสดีครับ ถามเรื่องรถได้เลย เช่น “เปลี่ยนล้อเป็นขอบ 17 ต้องใช้ยางไซซ์ไหน”</p></div>
+<form class="row" id="form"><input id="q" placeholder="พิมพ์คำถามเรื่องรถ" aria-label="คำถาม" autocomplete="off"><button class="go" id="send">ส่ง</button></form>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>document.querySelectorAll('nav button').forEach(x=>{x.setAttribute('aria-pressed',x===b);$(x.dataset.t).hidden=x!==b}));
+
+let max=0,start=null,last=0,watch=null,timer=null,prev=null;
+function show(k){
+  const now=performance.now();
+  $('v').textContent=Math.round(k);
+  $('arc').setAttribute('stroke-dasharray',Math.min(k,240)+' 240');
+  if(k>max){max=k;$('max').textContent=Math.round(k)}
+  if(last<2&&k>=2)start=now;
+  if(start&&k>=100){$('t100').textContent=((now-start)/1000).toFixed(1);start=null}
+  last=k;
+}
+function stop(){
+  if(watch!==null)navigator.geolocation.clearWatch(watch);
+  clearInterval(timer);watch=timer=prev=start=null;last=0;show(0);
+  $('gps').textContent='เริ่มวัดด้วย GPS';$('demo').textContent='โหมดสาธิต';
+}
+function fail(){stop();$('status').textContent='ใช้ GPS ไม่ได้ในหน้านี้ หรือยังไม่ได้อนุญาตตำแหน่ง ลองโหมดสาธิตแทน'}
+$('gps').onclick=()=>{
+  if(watch!==null)return stop();
+  stop();
+  if(!navigator.geolocation)return fail();
+  $('gps').textContent='หยุดวัด';$('status').textContent='กำลังหาสัญญาณ GPS';
+  watch=navigator.geolocation.watchPosition(p=>{
+    const c=p.coords;let s=c.speed;
+    if(s===null&&prev){
+      const r=Math.PI/180,x=(c.longitude-prev.c.longitude)*r*Math.cos(c.latitude*r),y=(c.latitude-prev.c.latitude)*r;
+      s=Math.hypot(x,y)*6371000/((p.timestamp-prev.t)/1000||1);
+    }
+    prev={c,t:p.timestamp};show((s||0)*3.6);
+    $('status').textContent='ความแม่นยำตำแหน่งประมาณ '+Math.round(c.accuracy)+' ม.';
+  },fail,{enableHighAccuracy:true,timeout:15000});
+};
+$('demo').onclick=()=>{
+  if(timer)return stop();
+  stop();let k=0,d=1;$('demo').textContent='หยุดสาธิต';$('status').textContent='โหมดสาธิต: ตัวเลขจำลอง ไม่ใช่ความเร็วจริง';
+  timer=setInterval(()=>{k+=d>0?(150-k)*.02:-3;if(k>140)d=-1;if(k<=0){k=0;d=1}show(k)},100);
+};
+$('reset').onclick=()=>{stop();max=0;$('max').textContent=0;$('t100').textContent='–'};
+
+const names={w:'หน้ายาง (มม.)',a:'แก้มยาง (%)',r:'ขอบล้อ (นิ้ว)',rpm:'รอบสูงสุด',f:'เฟืองท้าย',g1:'เกียร์ 1',g2:'เกียร์ 2',g3:'เกียร์ 3',g4:'เกียร์ 4',g5:'เกียร์ 5'};
+const car={w:205,a:55,r:16,rpm:6500,f:4.06,g1:3.55,g2:1.95,g3:1.41,g4:1.03,g5:.82};
+try{Object.assign(car,JSON.parse(localStorage.getItem('car')||'{}'))}catch(e){}
+function calc(){
+  const circ=Math.PI*(car.r*25.4+2*car.w*car.a/100)/1000;
+  $('out').innerHTML=[1,2,3,4,5].map(i=>{const v=car.rpm/(car['g'+i]*car.f)*circ*.06;return '<tr><td>ความเร็วสุดรอบ เกียร์ '+i+'</td><td>'+(isFinite(v)?Math.round(v)+' กม./ชม.':'–')+'</td></tr>'}).join('');
+}
+for(const k in names){
+  const l=document.createElement('label'),i=document.createElement('input');
+  l.textContent=names[k];i.type='number';i.step='any';i.min=0;i.value=car[k];
+  i.oninput=()=>{car[k]=Number(i.value);calc();try{localStorage.setItem('car',JSON.stringify(car))}catch(e){}};
+  l.append(i);$('fields').append(l);
+}
+calc();
+
+const history=[];let ai=null;
+const ready=(window.claude?window.claude.use('sample'):Promise.resolve(null)).then(s=>ai=s).catch(()=>null);
+function bubble(t,me){const p=document.createElement('p');p.textContent=t;if(me)p.className='me';$('log').append(p);$('log').scrollTop=1e9;return p}
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const q=$('q').value.trim();if(!q||$('send').disabled)return;
+  $('q').value='';bubble(q,true);const p=bubble('กำลังคิด…');$('send').disabled=true;
+  await ready;
+  if(!ai){p.textContent='คู่หูยังใช้ไม่ได้ในมุมมองนี้';$('send').disabled=false;return}
+  const sys='คุณคือผู้ช่วยเรื่องรถในแอปจูนรถ ตอบเป็นภาษาไทย กระชับ เป็นกันเอง ถ้าไม่แน่ใจให้บอกตรงๆ เตือนเมื่อมีความเสี่ยงต่อความปลอดภัยหรือกฎหมาย ค่าในหน้าเซ็ตเกียร์ (อาจเป็นค่าตัวอย่าง): '+JSON.stringify(car);
+  const msgs=[{role:'user',content:sys},{role:'assistant',content:'รับทราบครับ'},...history.slice(-8),{role:'user',content:q}];
+  try{
+    const res=await ai(msgs,{cache:false,onText:({text})=>{p.textContent=text;$('log').scrollTop=1e9}});
+    p.textContent=res.text;history.push({role:'user',content:q},{role:'assistant',content:res.text});
+  }catch(err){p.textContent=err.code==='rate_limited'?'ถามถี่เกินไป รอสักครู่แล้วลองใหม่':'ตอบไม่สำเร็จ ลองส่งอีกครั้ง'}
+  $('send').disabled=false;
+};
+</script>
+</body>
+</html>
